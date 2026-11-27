@@ -1,0 +1,566 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Halay Zamanı – Canlı Yayın Oyunu</title>
+<style>
+  html, body { margin: 0; height: 100%; height: 100dvh; background: #0d0b14; overflow: hidden; font-family: "Segoe UI", system-ui, sans-serif; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+  body { display: flex; align-items: center; justify-content: center; background: linear-gradient(#0f1236, #24130f); }
+  canvas { display: block; margin: 0 auto; width: min(100vw, calc(100vh * 9 / 16)); width: min(100vw, calc(100dvh * 9 / 16)); height: auto; }
+  #panel { position: fixed; left: 12px; top: 12px; width: 330px; max-width: calc(100vw - 48px); max-height: calc(100dvh - 48px); overflow-y: auto; -webkit-user-select: text; user-select: text; background: #1d1a2b; color: #eee; border: 2px solid #3a3550;
+           border-radius: 14px; padding: 14px; font-size: 14px; line-height: 1.45; box-shadow: 0 8px 30px #0008; }
+  #panel h3 { margin: 0 0 8px; font-size: 16px; }
+  #panel input { width: 100%; box-sizing: border-box; padding: 7px; border-radius: 8px; border: 1px solid #555; background: #111; color: #fff; }
+  #panel button { margin: 4px 4px 0 0; padding: 7px 10px; border-radius: 8px; border: 0; background: #e2394a; color: #fff; font-weight: 700; cursor: pointer; }
+  #panel button.alt { background: #3a3550; }
+  #panel kbd { background: #333; border-radius: 4px; padding: 0 5px; }
+  #panel.hide { display: none; }
+  #panel select, #panel input[type=text], #panel input[type=password] { font-size: 16px; }
+  #panel .row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  #panel .row button { margin: 0; flex: 1 1 auto; padding: 10px 8px; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<div id="panel">
+  <h3>Halay Zamanı – Kontrol Paneli</h3>
+  <div>Bağlantı türü:</div>
+  <select id="mode" style="width:100%;padding:7px;border-radius:8px;background:#111;color:#fff">
+    <option value="pc">Bilgisayar – TikFinity</option>
+    <option value="cloud">Telefon – Bulut (tik.tools)</option>
+  </select>
+  <div id="pcBox" style="margin-top:6px">TikFinity adresi:<input id="wsurl" type="text" value="ws://localhost:21213/"></div>
+  <div id="cloudBox" style="margin-top:6px;display:none">
+    TikTok kullanıcı adın (@ olmadan):<input id="ttuser" type="text" autocapitalize="off" autocorrect="off" placeholder="ornek_kullanici">
+    tik.tools API anahtarı:<input id="ttkey" type="password" autocapitalize="off" autocorrect="off">
+  </div>
+  <button id="connect">Bağlan</button><button class="alt" id="sound">Sesi aç</button>
+  <div style="margin-top:8px"><label><input type="checkbox" id="voOn" checked style="width:auto"> Seslendirme (spiker)</label></div>
+  <div>Ses: <select id="voiceSel" style="width:100%;padding:5px;border-radius:8px;background:#111;color:#fff"></select></div>
+  <div>Ses seviyesi: <input type="range" id="voVol" min="0" max="1" step="0.05" value="1" style="width:100%"></div>
+  <button class="alt" id="voTest">Ses testi</button>
+  <div style="margin-top:8px">Müzik:
+    <select id="music" style="width:100%;padding:7px;border-radius:8px;background:#111;color:#fff">
+      <option value="halay">Halay – davul + zurna (2/4)</option>
+      <option value="aksak">Aksak 9/8 – Antep havası</option>
+      <option value="horon">Horon 7/16 – kemençe</option>
+      <option value="file">Kendi müzik dosyam…</option>
+      <option value="off">Müzik kapalı</option>
+    </select>
+    <input type="file" id="musicFile" accept="audio/*" style="display:none">
+    <div id="musicNote" style="display:none;color:#f2c94c;font-size:12px;margin-top:4px">Telifli şarkı çalarsan TikTok yayının sesini kısabilir ya da yayını kapatabilir. Telifsiz müzik kullan.</div>
+  </div>
+  <div id="status" style="margin-top:6px">Durum: bağlı değil</div>
+  <hr style="border-color:#3a3550">
+  <div><b>Test</b> (telefonda düğmeler, bilgisayarda tuşlar)</div>
+  <div class="row"><button class="alt" data-t="1">Yorumla katıl</button><button class="alt" data-t="2">10 jeton</button><button class="alt" data-t="3">Mendil şov</button><button class="alt" data-t="4">Düğün</button><button class="alt" data-t="5">Beğeni</button><button class="alt" data-t="6">Biri girdi</button><button class="alt" data-t="r">Sıfırla</button></div>
+  <div class="row"><button id="hidePanel">Paneli gizle</button></div>
+  <div style="margin-top:6px;color:#bbb">Paneli geri açmak için oyun ekranına art arda 3 kez dokun.</div>
+  <div><kbd>1</kbd> yorumla katıl &nbsp; <kbd>2</kbd> 10 jeton &nbsp; <kbd>3</kbd> 100 jeton (mendil şov)</div>
+  <div><kbd>4</kbd> 1000 jeton (düğün patlaması) &nbsp; <kbd>5</kbd> 100 beğeni &nbsp; <kbd>6</kbd> biri yayına girdi</div>
+  <div><kbd>R</kbd> oyunu sıfırla &nbsp; <kbd>F</kbd> tam ekran</div>
+  <div><kbd>H</kbd> bu paneli gizle / göster (yayında gizle)</div>
+</div>
+<script>
+// ----------------------------------------------------------------- seslendirme (tarayıcının Türkçe sesi)
+const VO = { on: true, vol: 1, voice: null, q: [], speaking: false, who: null, since: 0, pebNames: [], pebCount: 0 };
+function loadVoices() {
+  if (!('speechSynthesis' in window)) return;
+  const vs = speechSynthesis.getVoices(), sel = document.getElementById('voiceSel');
+  const tr = vs.filter(v => /^tr/i.test(v.lang)), others = vs.filter(v => !/^tr/i.test(v.lang));
+  sel.innerHTML = '';
+  [...tr, ...others].forEach((v, i) => { const o = document.createElement('option'); o.value = v.name; o.textContent = v.name + ' (' + v.lang + ')'; sel.appendChild(o); });
+  if (!tr.length) { const o = document.createElement('option'); o.value = ''; o.textContent = 'Türkçe ses bulunamadı (varsayılan ses)'; sel.prepend(o); sel.value = ''; }
+  VO.voice = vs.find(v => v.name === sel.value) || tr[0] || null;
+}
+if ('speechSynthesis' in window) { speechSynthesis.onvoiceschanged = loadVoices; setTimeout(loadVoices, 300); }
+function cleanName(n) {
+  n = String(n || '').normalize('NFC').replace(/[^\p{L}\p{N} ]+/gu, ' ').replace(/\d{3,}/g, ' ').replace(/\s+/g, ' ').trim();
+  return (n.slice(0, 22) || 'Biri');
+}
+function speak(text, who = 'host', urgent = false) {
+  if (!VO.on || !('speechSynthesis' in window)) return;
+  const it = { text, who };
+  if (urgent) VO.q.unshift(it); else { if (VO.q.length >= 4) return; VO.q.push(it); }
+  pump();
+}
+function pump() {
+  if (VO.speaking || !VO.q.length) return;
+  const it = VO.q.shift(), u = new SpeechSynthesisUtterance(it.text);
+  u.lang = 'tr-TR'; if (VO.voice) u.voice = VO.voice; u.volume = VO.vol;
+  if (it.who === 'devil') { u.pitch = 0.2; u.rate = 0.92; } else { u.pitch = 1.05; u.rate = 1.1; }
+  const done = () => { VO.speaking = false; VO.who = null; setTimeout(pump, 120); };
+  u.onend = done; u.onerror = done;
+  VO.speaking = true; VO.who = it.who; VO.since = performance.now();
+  speechSynthesis.speak(u);
+}
+// ======================= AYARLAR (istersen değiştir) =======================
+const CFG = {
+  maxDancers: 36,       // ekranda en fazla kaç oyuncu halay çeker
+  bigCoins: 100,        // bu kadar jeton ve üstü = MENDİL ŞOV
+  hugeCoins: 1000,      // bu kadar jeton ve üstü = DÜĞÜN PATLAMASI
+  likesPerBoost: 10,    // kaç beğeni = coşkuya +1 puan
+  chatWord: /(^|[^\p{L}])(halay|katıl|katil|HALAY)(?!\p{L})/iu, // yoruma bu kelime yazılırsa halaya katılır
+  chatCooldown: 8000,
+  baseBPM: 100, maxBPM: 150,
+};
+// ===========================================================================
+
+const C = document.getElementById('c'), X = C.getContext('2d');
+const W = 1080, H = 1920;
+let dancers = [], parts = [], floaters = [], feed = [], board = new Map(), likeAcc = new Map(), chatCd = new Map();
+let now = 0, energy = 0.2, beatPos = 0, unitPos = 0, eighth = -1, ring = 0, totalJoined = 0, burstT = -99, showT = -99, leaderUser = null, lastEventT = 0, lastPromptT = 0;
+const SHIRTS = ['#e2394a', '#2f80ed', '#27ae60', '#f2994a', '#9b51e0', '#eb5757', '#56ccf2', '#f2c94c', '#6fcf97', '#bb6bd9', '#ff8fab', '#00b894'];
+const NPC = [{ user: '_npc1', nick: '', shirt: '#7f8c8d', npc: 1 }, { user: '_npc2', nick: '', shirt: '#95a5a6', npc: 1 }, { user: '_npc3', nick: '', shirt: '#7f8c8d', npc: 1 }];
+function hash(s) { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; }
+
+function reset() {
+  dancers = NPC.map(n => ({ ...n, coins: 0, t: 0, flash: -99, hat: false }));
+  feed = []; board = new Map(); energy = 0.2; totalJoined = 0; leaderUser = null; parts = []; floaters = [];
+}
+
+// ----------------------------------------------------------------- music (davul + zurna)
+let AC = null, master = null;
+function initAudio() {
+  if (!AC) { AC = new (window.AudioContext || window.webkitAudioContext)(); master = AC.createGain(); master.gain.value = 0.55; master.connect(AC.destination); }
+  AC.resume();
+}
+function noiseBuf(d) { const b = AC.createBuffer(1, AC.sampleRate * d, AC.sampleRate), x = b.getChannelData(0); for (let i = 0; i < x.length; i++) x[i] = Math.random() * 2 - 1; return b; }
+function gum(t) {
+  const o = AC.createOscillator(), g = AC.createGain();
+  o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(48, t + 0.18);
+  g.gain.setValueAtTime(0.9, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+  o.connect(g).connect(master); o.start(t); o.stop(t + 0.4);
+  const n = AC.createBufferSource(), f = AC.createBiquadFilter(), ng = AC.createGain();
+  n.buffer = noiseBuf(0.1); f.type = 'lowpass'; f.frequency.value = 600; ng.gain.setValueAtTime(0.35, t); ng.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+  n.connect(f).connect(ng).connect(master); n.start(t);
+}
+function tek(t) {
+  const n = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
+  n.buffer = noiseBuf(0.06); f.type = 'bandpass'; f.frequency.value = 3200; f.Q.value = 1.5;
+  g.gain.setValueAtTime(0.45, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+  n.connect(f).connect(g).connect(master); n.start(t);
+}
+const HICAZ = [440, 466.2, 554.4, 587.3, 659.3, 698.5, 784, 880];
+const HUSEYNI = [440, 493.9, 523.3, 587.3, 659.3, 740, 784, 880];
+// G = güm (davul), T = tek, - = boş. unit: bir notanın süresi (çeyreklik vuruşa göre)
+const STYLES = {
+  halay: { name: 'Halay (davul-zurna, 2/4)', units: 'G-TTG-T-', unit: 0.5, step: 2, scale: HICAZ, inst: 'zurna',
+           mel: [4, 4, 3, 4, 5, 4, 3, 2, 3, 3, 2, 3, 4, 3, 2, 1, 2, 2, 1, 2, 3, 2, 1, 0, 1, 2, 3, 2, 1, 1, 0, -1] },
+  aksak: { name: 'Aksak 9/8 (Antep havası)', units: 'G-T-G-T-T', unit: 0.38, step: 2, scale: HICAZ, inst: 'zurna',
+           mel: [4, 4, 3, 4, 5, 4, 3, 3, 2, 3, 3, 2, 3, 4, 3, 2, 2, 1, 2, 2, 1, 2, 3, 2, 1, 1, 0, 1, 2, 3, 4, 3, 2, 1, 0, 0] },
+  horon: { name: 'Horon 7/16 (kemençe)', units: 'G-T-TT-', unit: 0.23, step: 2, scale: HUSEYNI, inst: 'kemence',
+           mel: [4, 5, 4, 3, 4, 3, 2, 3, 4, 3, 2, 3, 2, 1, 2, 3, 2, 1, 2, 1, 0, 1, 2, 3, 4, 3, 2, 1] },
+};
+let style = 'halay', customAudio = null;
+function kemence(t, freq, dur) {
+  const o = AC.createOscillator(), f = AC.createBiquadFilter(), g = AC.createGain(), lfo = AC.createOscillator(), lg = AC.createGain();
+  o.type = 'sawtooth'; o.frequency.value = freq * 2; lfo.frequency.value = 7.5; lg.gain.value = freq * 0.02;
+  lfo.connect(lg).connect(o.frequency);
+  f.type = 'bandpass'; f.frequency.value = 2200; f.Q.value = 1.2;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.13, t + 0.012); g.gain.exponentialRampToValueAtTime(0.06, t + dur * 0.7); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(f).connect(g).connect(master); o.start(t); lfo.start(t); o.stop(t + dur + 0.02); lfo.stop(t + dur + 0.02);
+}
+function zurna(t, freq, dur) {
+  const o = AC.createOscillator(), f = AC.createBiquadFilter(), g = AC.createGain(), lfo = AC.createOscillator(), lg = AC.createGain();
+  o.type = 'sawtooth'; o.frequency.value = freq; lfo.frequency.value = 6; lg.gain.value = freq * 0.012;
+  lfo.connect(lg).connect(o.frequency);
+  f.type = 'bandpass'; f.frequency.value = 1400; f.Q.value = 0.9;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16, t + 0.02); g.gain.setValueAtTime(0.16, t + dur * 0.8); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(f).connect(g).connect(master); o.start(t); lfo.start(t); o.stop(t + dur + 0.02); lfo.stop(t + dur + 0.02);
+}
+function playUnit(i) {
+  if (customAudio) { customAudio.volume = VO.speaking ? 0.35 : 0.8; customAudio.playbackRate = 1 + 0.12 * energy; return; }
+  if (!AC || AC.state !== 'running' || style === 'off') return;
+  const S = STYLES[style], t = AC.currentTime + 0.02, len = 60 / bpm() * S.unit, c = S.units[i % S.units.length];
+  if (c === 'G') gum(t); else if (c === 'T') tek(t);
+  const m = S.mel[i % S.mel.length]; if (m >= 0) (S.inst === 'kemence' ? kemence : zurna)(t, S.scale[m], len * 0.95);
+  master.gain.setTargetAtTime(VO.speaking ? 0.22 : 0.55, AC.currentTime, 0.1);
+}
+function pop() {
+  if (!AC) return; const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain();
+  o.type = 'triangle'; o.frequency.setValueAtTime(900, t); o.frequency.exponentialRampToValueAtTime(1500, t + 0.08);
+  g.gain.setValueAtTime(0.15, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.15); o.connect(g).connect(AC.destination); o.start(t); o.stop(t + 0.16);
+}
+function boom() {
+  if (!AC) return; const t = AC.currentTime, n = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
+  n.buffer = noiseBuf(0.8); f.type = 'lowpass'; f.frequency.value = 900; g.gain.setValueAtTime(0.6, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.8);
+  n.connect(f).connect(g).connect(AC.destination); n.start(t);
+}
+function bpm() { return CFG.baseBPM + (CFG.maxBPM - CFG.baseBPM) * energy; }
+
+// ----------------------------------------------------------------- seslendirme anonsları
+VO.joins = [];
+setInterval(() => {
+  if (VO.speaking && performance.now() - VO.since > 9000) { speechSynthesis.cancel(); VO.speaking = false; VO.who = null; pump(); }
+  const names = [...new Set(VO.joins)]; VO.joins = [];
+  if (names.length) speak(names.length === 1 ? names[0] + ' halaya katıldı!' : names.length === 2 ? names[0] + ' ve ' + names[1] + ' halaya katıldı!'
+    : names[0] + ', ' + names[1] + ' ve ' + (names.length - 2) + ' kişi daha halaya katıldı!');
+  if (now - lastEventT > 25 && now - lastPromptT > 30) { lastPromptT = now; speak(pick(['Halaya katılmak için yoruma halay yaz!', 'Hadi gençler, halay başlasın! Yoruma halay yazan katılır!', 'Bir gül at, halaya sen de katıl!'])); }
+}, 3500);
+const pick = a => a[Math.floor(Math.random() * a.length)];
+let lastEnergyMark = 0, welcomeQ = [], toasts = [], seenMembers = new Set();
+function welcome(user, nick) {
+  if (!user || user === (userEl.value || '').trim().replace(/^@/, '')) return;
+  const back = seenMembers.has(user); seenMembers.add(user);
+  welcomeQ.push({ nm: cleanName(nick), back, user });
+  toasts.push({ text: (back ? 'Tekrar hoş geldin ' : 'Hoş geldin ') + '@' + nick, t: now });
+  toasts = toasts.slice(-3);
+}
+setInterval(() => {   // karşılama anonsu: en fazla 6 saniyede bir
+  if (!welcomeQ.length) return;
+  const q = welcomeQ; welcomeQ = [];
+  if (q.length === 1) { const w = q[0], inRing = dancers.some(d => d.user === w.user); speak((w.back ? w.nm + ', tekrar hoş geldin!' : w.nm + ', hoş geldin!') + (inRing ? ' Halay seni bekliyordu!' : ' Halaya katılmak için yoruma halay yaz!')); }
+  else speak(q[0].nm + ', ' + q[1].nm + (q.length > 2 ? ' ve ' + (q.length - 2) + ' kişi daha' : '') + ', hoş geldiniz! Halaya katılmak için yoruma halay yazın!');
+}, 6000);
+setInterval(() => {   // halayda kalanları ödüllendir
+  for (const d of dancers) {
+    if (d.npc) continue;
+    const mins = (now - d.t) / 60;
+    for (const m of [5, 10, 20, 30]) if (mins >= m && !(d.milestones || (d.milestones = new Set())).has(m)) {
+      d.milestones.add(m); d.flash = now; d.loyal = m;
+      speak(cleanName(d.nick) + ' ' + m + ' dakikadır halayda, helal olsun!');
+      floaters.push({ x: 540, y: 1400, text: '@' + d.nick + ' • ' + m + ' DAKİKA!', t: now });
+      break;
+    }
+  }
+}, 5000);
+
+// ----------------------------------------------------------------- game logic
+function leader() { return dancers.find(d => d.user === leaderUser); }
+function updateLeader(silent) {
+  let best = null; for (const d of dancers) if (!d.npc && d.coins > 0 && (!best || d.coins > best.coins)) best = d;
+  let free = false;
+  if (!best) { const cur = leader(); if (cur && !cur.npc) return; for (const d of dancers) if (!d.npc && (!best || d.t < best.t)) best = d; free = true; }
+  if (best && best.user !== leaderUser) {
+    const prev = leader(), stolen = prev && !prev.npc && !free;
+    leaderUser = best.user;
+    dancers.splice(dancers.indexOf(best), 1); dancers.unshift(best);   // halaybaşı en başa
+    if (!silent) speak(free ? cleanName(best.nick) + ' ilk geldi, mendil onda! Halaybaşı ' + cleanName(best.nick) + '!'
+      : stolen ? cleanName(best.nick) + ' mendili kaptı! Yeni halaybaşı ' + cleanName(best.nick) + '!' : 'Yeni halaybaşı: ' + cleanName(best.nick) + '!', 'host', true);
+    floaters.push({ x: 540, y: 980, text: 'YENİ HALAYBAŞI!', t: now, big: true });
+  }
+}
+function join(user, nick, coins, label, silent = false) {
+  lastEventT = now;
+  let d = dancers.find(x => x.user === user); const isNew = !d;
+  if (isNew) {
+    d = { user, nick, shirt: SHIRTS[hash(user) % SHIRTS.length], hat: hash(user) % 3 === 0, t: now, coins: 0, flash: now };
+    const npcIdx = dancers.findIndex(x => x.npc);
+    if (npcIdx >= 0 && dancers.filter(x => !x.npc).length >= 2) dancers.splice(npcIdx, 1);   // gerçek oyuncu geldikçe köylüler çekilir
+    dancers.push(d); totalJoined++; pop();
+    if (dancers.length > CFG.maxDancers) {
+      const cand = dancers.filter(x => x.user !== leaderUser).sort((a, b) => a.coins - b.coins || a.t - b.t)[0];
+      dancers.splice(dancers.indexOf(cand), 1);
+    }
+    if (!silent) VO.joins.push(cleanName(nick));
+  }
+  d.flash = now;
+  if (coins > 0) { d.coins += coins; board.set(nick, (board.get(nick) || 0) + coins); }
+  energy = Math.min(1, energy + 0.03 + coins * 0.002);
+  feed.unshift({ nick, label, t: now }); feed = feed.slice(0, 5);
+  updateLeader(silent);
+  if (coins >= CFG.hugeCoins) { burstT = now; fireworks(14); boom(); speak('İnanılmaz! ' + cleanName(nick) + ' düğünü patlattı!', 'host', true); energy = 1; }
+  else if (coins >= CFG.bigCoins) { showT = now; fireworks(5); speak(cleanName(nick) + ' mendil şov yaptı!', 'host', true); }
+}
+function fireworks(n) {
+  for (let k = 0; k < n; k++) {
+    const cx = 120 + Math.random() * 840, cy = 520 + Math.random() * 380, col = SHIRTS[Math.floor(Math.random() * SHIRTS.length)], t0 = now + k * 0.12;
+    for (let i = 0; i < 26; i++) { const a = i / 26 * 6.283; parts.push({ x: cx, y: cy, vx: Math.cos(a) * 320, vy: Math.sin(a) * 320, t: t0, c: col, r: 6, fw: 1 }); }
+  }
+}
+
+// ----------------------------------------------------------------- drawing
+const OUT = '#18141f';
+function rr(x, y, w, h, r) { X.beginPath(); X.roundRect(x, y, w, h, r); }
+function text(t, x, y, size, color = '#fff', weight = 900, align = 'center', stroke = 0) {
+  X.font = `${weight} ${size}px "Segoe UI", system-ui, sans-serif`; X.textAlign = align; X.textBaseline = 'middle';
+  if (stroke) { X.lineWidth = stroke; X.strokeStyle = OUT; X.lineJoin = 'round'; X.strokeText(t, x, y); }
+  X.fillStyle = color; X.fillText(t, x, y);
+}
+function fitText(t, maxW, size) { X.font = `800 ${size}px system-ui`; while (X.measureText(t).width > maxW && t.length > 3) t = t.slice(0, -2); return t; }
+
+let BG = null;
+function buildBG() {
+  BG = document.createElement('canvas'); BG.width = W; BG.height = H; const b = BG.getContext('2d');
+  const g = b.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#0f1236'); g.addColorStop(0.45, '#2a1848'); g.addColorStop(0.62, '#4a2a3a'); g.addColorStop(1, '#24130f');
+  b.fillStyle = g; b.fillRect(0, 0, W, H);
+  for (let i = 0; i < 70; i++) { b.fillStyle = 'rgba(255,255,255,' + (0.3 + Math.random() * 0.6) + ')'; b.fillRect(Math.random() * W, Math.random() * 700, 3, 3); }
+  // village houses
+  b.fillStyle = '#1b1430';
+  for (let x = -40; x < W; x += 170) { const h = 120 + (x * 7 % 90); b.fillRect(x, 960 - h, 150, h + 40); b.beginPath(); b.moveTo(x - 10, 960 - h); b.lineTo(x + 75, 900 - h); b.lineTo(x + 160, 960 - h); b.fill(); }
+  b.fillStyle = 'rgba(255,200,110,0.8)';
+  for (let x = -40; x < W; x += 170) { const h = 120 + (x * 7 % 90); b.fillRect(x + 30, 980 - h, 26, 30); b.fillRect(x + 95, 980 - h, 26, 30); }
+  // meydan (dance floor)
+  const fg = b.createRadialGradient(540, 1190, 40, 540, 1190, 560); fg.addColorStop(0, '#8a5a3a'); fg.addColorStop(1, '#3a2418');
+  b.fillStyle = fg; b.beginPath(); b.ellipse(540, 1190, 560, 260, 0, 0, 7); b.fill();
+  b.fillStyle = '#2b1a12'; b.fillRect(0, 1420, W, H);
+  b.beginPath(); b.ellipse(540, 1190, 560, 260, 0, 0, 7); b.lineWidth = 8; b.strokeStyle = OUT; b.stroke();
+}
+function drawLights() {
+  // festoon lights across the top
+  for (let row = 0; row < 2; row++) {
+    const y0 = 760 + row * 70, sag = 70;
+    X.strokeStyle = '#222'; X.lineWidth = 4; X.beginPath(); X.moveTo(0, y0); X.quadraticCurveTo(540, y0 + sag * 2, W, y0); X.stroke();
+    for (let i = 0; i <= 18; i++) {
+      const u = i / 18, x = u * W, y = (1 - u) * (1 - u) * y0 + 2 * u * (1 - u) * (y0 + sag * 2) + u * u * y0;
+      const on = ((i + row + Math.floor(beatPos)) % 3) !== 0 || energy > 0.8;
+      X.fillStyle = on ? SHIRTS[(i + row) % SHIRTS.length] : '#444';
+      if (on) { X.shadowColor = X.fillStyle; X.shadowBlur = 18; }
+      X.beginPath(); X.ellipse(x, y + 12, 9, 13, 0, 0, 7); X.fill(); X.shadowBlur = 0;
+    }
+  }
+}
+function dancerPos(i, n) {
+  const span = Math.min(6.283 / Math.max(n, 1), 0.36);
+  // az kişiyken çizgi önde, sağa-sola salınır; kalabalıkta halka döner
+  const a = n * span > 5 ? ring - i * span : Math.PI / 2 + ((n - 1) / 2 - i) * span + Math.sin(ring * 1.3) * 0.35;
+  return { a, x: 540 + Math.cos(a) * 430, y: 1190 + Math.sin(a) * 160, s: 0.62 + 0.42 * (Math.sin(a) + 1) / 2 };
+}
+function drawDancer(d, p, i) {
+  const s = p.s, beat = beatPos, ph = beat % 1, even = Math.floor(beat) % 2 === 0;
+  const bob = -Math.abs(Math.sin(Math.PI * ph)) * 14 * s * (0.6 + energy);
+  const shim = energy > 0.6 ? Math.sin(now * 40 + i) * 3 * s : 0;
+  const x = p.x + shim, feet = p.y + bob;
+  const H0 = 230 * s, hr = 30 * s;
+  X.lineCap = 'round'; X.lineJoin = 'round';
+  // legs: halay adımı (her vuruşta bir bacak öne vurur)
+  const kick = Math.sin(Math.PI * ph) * (0.5 + energy * 0.5);
+  const lk = even ? kick : 0, rk = even ? 0 : kick;
+  X.strokeStyle = OUT; X.lineWidth = 22 * s;
+  X.beginPath(); X.moveTo(x - 12 * s, feet - 95 * s); X.lineTo(x - 18 * s - lk * 30 * s, feet - lk * 30 * s); X.moveTo(x + 12 * s, feet - 95 * s); X.lineTo(x + 18 * s + rk * 30 * s, feet - rk * 30 * s); X.stroke();
+  X.strokeStyle = '#2f3240'; X.lineWidth = 13 * s; X.stroke();
+  // body
+  rr(x - 36 * s, feet - 190 * s, 72 * s, 104 * s, 18 * s); X.fillStyle = d.shirt; X.fill(); X.lineWidth = 6 * s; X.strokeStyle = OUT; X.stroke();
+  // yelek (vest) pattern on some
+  if (hash(d.user) % 2) { X.fillStyle = 'rgba(0,0,0,0.25)'; rr(x - 36 * s, feet - 190 * s, 20 * s, 104 * s, 8 * s); X.fill(); rr(x + 16 * s, feet - 190 * s, 20 * s, 104 * s, 8 * s); X.fill(); }
+  // head
+  const hy = feet - 190 * s - hr - 4 * s;
+  X.beginPath(); X.arc(x, hy, hr, 0, 7); X.fillStyle = '#f5f5f7'; X.fill(); X.lineWidth = 6 * s; X.strokeStyle = OUT; X.stroke();
+  X.fillStyle = OUT; for (const sx of [-10, 10]) { X.beginPath(); X.ellipse(x + sx * s, hy - 2 * s, 4.5 * s, 6 * s, 0, 0, 7); X.fill(); }
+  X.lineWidth = 3.5 * s; X.beginPath(); X.arc(x, hy + 6 * s, 10 * s, 0.25, Math.PI - 0.25); X.stroke();
+  if (d.hat) { X.fillStyle = '#8b1e2b'; rr(x - 22 * s, hy - hr - 14 * s, 44 * s, 22 * s, 6 * s); X.fill(); X.lineWidth = 4 * s; X.stroke(); }
+  if (d.user === leaderUser) {
+    // halaybaşı: altın kuşak + mendil
+    X.fillStyle = '#f2c94c'; X.fillRect(x - 36 * s, feet - 104 * s, 72 * s, 12 * s);
+    const mx = x + 70 * s, my = feet - 250 * s + Math.sin(now * 9) * 10 * s;
+    X.strokeStyle = OUT; X.lineWidth = 14 * s; X.beginPath(); X.moveTo(x + 32 * s, feet - 175 * s); X.lineTo(mx, my); X.stroke();
+    X.strokeStyle = d.shirt; X.lineWidth = 8 * s; X.stroke();
+    X.fillStyle = '#e2394a'; X.beginPath(); X.moveTo(mx, my);
+    X.quadraticCurveTo(mx + 40 * s, my - 30 * s + Math.sin(now * 12) * 20 * s, mx + 70 * s, my - 10 * s + Math.sin(now * 12 + 1) * 25 * s);
+    X.quadraticCurveTo(mx + 40 * s, my + 20 * s, mx, my + 18 * s); X.fill(); X.lineWidth = 4 * s; X.strokeStyle = OUT; X.stroke();
+    text('HALAYBAŞI', x, hy - hr - 62 * s, 24 * s, '#f2c94c', 900, 'center', 6 * s);
+  }
+  // name
+  const crowded = dancers.length > 14, top5 = topNames.has(d.nick) || !!d.loyal;
+  if (!d.npc && (d.user === leaderUser || (crowded ? (top5 && s > 0.75) : s > 0.8) || now - d.flash < 2.5)) {
+    const a = now - d.flash < 3 ? 1 : 0.85; X.globalAlpha = a;
+    const big = d.loyal ? 1 + Math.min(d.loyal, 30) / 60 : 1;
+    text((d.loyal ? '★ ' : '') + fitText(d.nick, 220 * s, 26 * s * big), x, hy - hr - 30 * s, 26 * s * big, now - d.flash < 3 || d.loyal ? '#ffd34a' : '#fff', 900, 'center', 6 * s); X.globalAlpha = 1;
+  }
+  return { sx: x, sy: feet - 178 * s, s };
+}
+let topNames = new Set();
+function drawRing() {
+  topNames = new Set([...board.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(e => e[0]));
+  const n = dancers.length, pos = dancers.map((d, i) => ({ d, i, p: dancerPos(i, n) }));
+  // arms: neighbours hold little fingers at shoulder height (draw first, behind)
+  const sh = pos.map(o => ({ x: o.p.x, y: o.p.y - 178 * o.p.s, s: o.p.s }));
+  X.lineCap = 'round';
+  for (let k = 0; k < n - 1; k++) {
+    const a = sh[k], b = sh[k + 1], mx = (a.x + b.x) / 2, my = Math.min(a.y, b.y) - 28 * (a.s + b.s) / 2 + Math.sin(now * 8 + k) * 3;
+    X.strokeStyle = OUT; X.lineWidth = 16 * (a.s + b.s) / 2; X.beginPath(); X.moveTo(a.x, a.y); X.lineTo(mx, my); X.lineTo(b.x, b.y); X.stroke();
+    X.strokeStyle = dancers[k].shirt; X.lineWidth = 9 * (a.s + b.s) / 2; X.beginPath(); X.moveTo(a.x, a.y); X.lineTo(mx, my); X.stroke();
+    X.strokeStyle = dancers[k + 1].shirt; X.beginPath(); X.moveTo(mx, my); X.lineTo(b.x, b.y); X.stroke();
+    X.fillStyle = '#f5f5f7'; X.beginPath(); X.arc(mx, my, 7 * (a.s + b.s) / 2, 0, 7); X.fill();
+  }
+  pos.sort((u, v) => u.p.y - v.p.y).forEach(o => drawDancer(o.d, o.p, o.i));
+}
+function drawMusicians() {
+  const ph = beatPos % 1, hitDown = ph < 0.2;
+  // davulcu (sol)
+  const dx = 150, df = 1620;
+  X.lineCap = 'round';
+  X.strokeStyle = OUT; X.lineWidth = 24; X.beginPath(); X.moveTo(dx - 14, df - 100); X.lineTo(dx - 18, df); X.moveTo(dx + 14, df - 100); X.lineTo(dx + 18, df); X.stroke();
+  rr(dx - 42, df - 220, 84, 124, 20); X.fillStyle = '#3a6ea5'; X.fill(); X.lineWidth = 6; X.stroke();
+  X.beginPath(); X.arc(dx, df - 260, 36, 0, 7); X.fillStyle = '#f5f5f7'; X.fill(); X.stroke();
+  X.fillStyle = OUT; X.beginPath(); X.arc(dx - 11, df - 264, 5, 0, 7); X.arc(dx + 11, df - 264, 5, 0, 7); X.fill();
+  X.beginPath(); X.ellipse(dx + 78, df - 130, 46, 56, 0, 0, 7); X.fillStyle = '#c0392b'; X.fill(); X.lineWidth = 7; X.strokeStyle = OUT; X.stroke();
+  X.beginPath(); X.ellipse(dx + 78, df - 130, 15, 56, 0, 0, 7); X.fillStyle = '#f3e7d3'; X.fill(); X.stroke();
+  const st = hitDown ? 0.5 : -0.6;
+  X.lineWidth = 8; X.beginPath(); X.moveTo(dx + 34, df - 180); X.lineTo(dx + 34 + Math.cos(st) * 75, df - 180 + Math.sin(st) * 75); X.stroke();
+  text('DAVULCU', dx, df + 34, 26, '#ffd34a', 900, 'center', 6);
+  // zurnacı (sağ)
+  const zx = 930, zf = 1620;
+  X.strokeStyle = OUT; X.lineWidth = 24; X.beginPath(); X.moveTo(zx - 14, zf - 100); X.lineTo(zx - 18, zf); X.moveTo(zx + 14, zf - 100); X.lineTo(zx + 18, zf); X.stroke();
+  rr(zx - 42, zf - 220, 84, 124, 20); X.fillStyle = '#6a3d9a'; X.fill(); X.lineWidth = 6; X.stroke();
+  const puff = 36 + (Math.sin(now * 12) + 1) * 3;
+  X.beginPath(); X.arc(zx, zf - 260, puff, 0, 7); X.fillStyle = '#f5f5f7'; X.fill(); X.stroke();
+  X.fillStyle = OUT; X.beginPath(); X.arc(zx - 11, zf - 266, 5, 0, 7); X.arc(zx + 11, zf - 266, 5, 0, 7); X.fill();
+  X.save(); X.translate(zx - 20, zf - 245); X.rotate(-2.4 + Math.sin(now * 3) * 0.06);
+  X.beginPath(); X.moveTo(0, -6); X.lineTo(110, -10); X.lineTo(140, -30); X.lineTo(140, 30); X.lineTo(110, 10); X.lineTo(0, 6); X.closePath();
+  X.fillStyle = '#b5833f'; X.fill(); X.lineWidth = 5; X.strokeStyle = OUT; X.stroke(); X.restore();
+  if ((AC && AC.state === 'running' && style !== 'off') || customAudio) for (let k = 0; k < 3; k++) { const u = (now * 1.2 + k / 3) % 1; text('♪', zx - 150 - u * 60, zf - 330 - u * 120, 40, `rgba(255,255,255,${1 - u})`, 900); }
+  text('ZURNACI', zx, zf + 34, 26, '#ffd34a', 900, 'center', 6);
+}
+function drawUI() {
+  const ttl = burstT > now - 4 ? 'DÜĞÜN PATLADI!' : 'HALAY ZAMANI!';
+  const sc = 1 + (burstT > now - 4 ? 0.06 * Math.sin(now * 10) : 0);
+  text(ttl, 540, 96, 92 * sc, burstT > now - 4 ? '#ffd34a' : '#fff', 900, 'center', 14);
+  const real = dancers.filter(d => !d.npc).length;
+  text('HALAYDA ' + real + ' KİŞİ  •  ' + (customAudio ? 'MÜZİK' : style === 'horon' ? 'HORON' : style === 'aksak' ? 'AKSAK 9/8' : 'HALAY') + ' • ' + Math.round(bpm()) + ' BPM', 540, 180, 40, '#ffd34a', 800, 'center', 8);
+  rr(90, 236, 900, 70, 35); X.fillStyle = '#2a1520'; X.fill(); X.lineWidth = 8; X.strokeStyle = OUT; X.stroke();
+  const w = Math.max(30, 884 * energy); rr(98, 244, w, 54, 27);
+  const g = X.createLinearGradient(98, 0, 982, 0); g.addColorStop(0, '#f2c94c'); g.addColorStop(0.6, '#f2994a'); g.addColorStop(1, '#e2394a'); X.fillStyle = g; X.fill();
+  text('COŞKU  %' + Math.round(energy * 100), 540, 272, 36, '#fff', 900, 'center', 7);
+  text('Gül at ya da yoruma "HALAY" yaz = halaya katıl', 540, 345, 30, '#f3e7d3', 700, 'center', 6);
+  text('En çok jeton atan HALAYBAŞI olur  •  1000+ = DÜĞÜN', 540, 388, 30, '#f3e7d3', 700, 'center', 6);
+  rr(24, 430, 400, 232, 24); X.fillStyle = 'rgba(0,0,0,0.45)'; X.fill();
+  text('SON KATILANLAR', 224, 466, 30, '#ffd34a', 900);
+  feed.forEach((f, i) => { X.globalAlpha = Math.max(0.35, 1 - (now - f.t) / 20);
+    const nm = fitText('@' + f.nick, 190, 28); text(nm, 44, 512 + i * 36, 28, '#fff', 800, 'left');
+    X.font = '800 28px system-ui'; const nw = X.measureText(nm).width; text(fitText(f.label, 360 - nw - 14, 24), 44 + nw + 12, 513 + i * 36, 24, '#ffb3a8', 700, 'left'); X.globalAlpha = 1; });
+  rr(656, 430, 400, 232, 24); X.fillStyle = 'rgba(0,0,0,0.45)'; X.fill();
+  text('EN ÇOK OYNATANLAR', 856, 466, 30, '#ffd34a', 900);
+  [...board.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).forEach(([n, c], i) => {
+    text((i + 1) + '. ' + fitText(n, 250, 28), 676, 512 + i * 36, 28, i === 0 ? '#ffd34a' : '#fff', 800, 'left');
+    text(String(Math.round(c)), 1036, 512 + i * 36, 28, '#ffb3a8', 800, 'right');
+  });
+  if (real === 0) text('İlk sen katıl!', 540, 1450, 54, '#fff', 900, 'center', 10);
+  toasts = toasts.filter(o => now - o.t < 3);
+  toasts.forEach((o, i) => { const a = Math.min(1, (3 - (now - o.t)) / 0.5), y = 1530 + i * 62;
+    X.globalAlpha = a; X.font = '900 40px system-ui'; const w = Math.min(820, X.measureText(o.text).width + 60);
+    rr(540 - w / 2, y - 28, w, 56, 28); X.fillStyle = 'rgba(39,174,96,0.92)'; X.fill();
+    text(fitText(o.text, 780, 40), 540, y, 40, '#fff', 900); X.globalAlpha = 1; });
+  if (showT > now - 3) text('MENDİL ŞOV!', 560, 1450, 70 * (1 + 0.05 * Math.sin(now * 10)), '#ff8fab', 900, 'center', 12);
+}
+
+// ----------------------------------------------------------------- loop
+let last = performance.now() / 1000;
+function loop(ts) {
+  const t = ts / 1000, dt = Math.min(0.05, t - last); last = t; now = t;
+  const S = STYLES[style] || STYLES.halay;
+  unitPos += dt * bpm() / 60 / S.unit;
+  const u = Math.floor(unitPos); if (u !== eighth) { eighth = u; playUnit(u); }
+  beatPos = unitPos / S.step;
+  ring += dt * (0.10 + 0.25 * energy);
+  energy = Math.max(0.15, energy - dt * 0.006);
+  if (energy > 0.5 && lastEnergyMark < 0.5) { lastEnergyMark = 0.5; speak('Coşku artıyor! Davul hızlanıyor!'); }
+  if (energy > 0.9 && lastEnergyMark < 0.9) { lastEnergyMark = 0.9; speak('Coşku tavan yaptı!', 'host', true); }
+  if (energy < 0.4) lastEnergyMark = 0;
+  X.drawImage(BG, 0, 0); drawLights(); drawRing(); drawMusicians();
+  parts = parts.filter(p => { const a = now - p.t; if (a < 0) return true; if (a > 1.4) return false;
+    const x = p.x + p.vx * a, y = p.y + p.vy * a + 260 * a * a; X.globalAlpha = 1 - a / 1.4; X.fillStyle = p.c;
+    X.beginPath(); X.arc(x, y, p.r, 0, 7); X.fill(); X.globalAlpha = 1; return true; });
+  floaters = floaters.filter(f => { const a = now - f.t; if (a > 2) return false; X.globalAlpha = 1 - a / 2;
+    text(f.text, f.x, f.y - a * 80, f.big ? 70 : 50, '#ffd34a', 900, 'center', 10); X.globalAlpha = 1; return true; });
+  drawUI();
+  requestAnimationFrame(loop);
+}
+
+// ----------------------------------------------------------------- TikFinity / TikTok LIVE events
+let ws = null, wantWS = false;
+const statusEl = document.getElementById('status');
+const modeEl = document.getElementById('mode'), wsEl = document.getElementById('wsurl'), userEl = document.getElementById('ttuser'), keyEl = document.getElementById('ttkey');
+function showMode() { document.getElementById('pcBox').style.display = modeEl.value === 'pc' ? '' : 'none'; document.getElementById('cloudBox').style.display = modeEl.value === 'cloud' ? '' : 'none'; }
+try { const c = JSON.parse(localStorage.getItem('st_cfg') || 'null'); if (c) { modeEl.value = c.mode || 'pc'; wsEl.value = c.ws || wsEl.value; userEl.value = c.u || ''; keyEl.value = c.k || ''; } } catch (e) {}
+if (/iPhone|iPad|Android/i.test(navigator.userAgent)) { let saved = null; try { saved = localStorage.getItem('st_cfg'); } catch (e) {} if (!saved) modeEl.value = 'cloud'; }
+showMode(); modeEl.onchange = () => { showMode(); saveCfg(); };
+let wakeLock = null;
+async function keepAwake() { try { if ('wakeLock' in navigator) { wakeLock = await navigator.wakeLock.request('screen'); } } catch (e) {} }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && wantWS) keepAwake(); });
+function saveCfg() { try { localStorage.setItem('st_cfg', JSON.stringify({ mode: modeEl.value, ws: wsEl.value, u: userEl.value, k: keyEl.value })); } catch (e) {} }
+function wsUrl() {
+  if (modeEl.value === 'cloud') {
+    const u = userEl.value.trim().replace(/^@/, ''), k = keyEl.value.trim();
+    if (!u || !k) { statusEl.textContent = 'Durum: kullanıcı adı ve API anahtarı gerekli'; return null; }
+    return 'wss://api.tik.tools?uniqueId=' + encodeURIComponent(u) + '&apiKey=' + encodeURIComponent(k);
+  }
+  return wsEl.value.trim();
+}
+function connectWS() {
+  const url = wsUrl(); if (!url) return;
+  wantWS = true; saveCfg(); keepAwake();
+  try { ws && ws.close(); } catch (e) {}
+  statusEl.textContent = 'Durum: bağlanıyor...';
+  ws = new WebSocket(url);
+  ws.onopen = () => statusEl.textContent = 'Durum: BAĞLI ✔';
+  ws.onclose = (e) => { statusEl.textContent = 'Durum: bağlı değil (3 sn sonra yeniden denenecek)' + (e && e.reason ? ' – ' + e.reason : ''); if (wantWS) setTimeout(connectWS, 3000); };
+  ws.onerror = () => {};
+  ws.onmessage = (m) => { try { const j = JSON.parse(m.data); (Array.isArray(j) ? j : [j]).forEach(handle); } catch (e) {} };
+}
+function who(d) {
+  const u = d.uniqueId || (d.user && d.user.uniqueId) || 'anonim';
+  const n = d.nickname || (d.user && d.user.nickname) || u;
+  return [u, n];
+}
+function handle(msg) {
+  const ev = msg.event || msg.type, d = msg.data || msg;
+  const [u, n] = who(d);
+  if (ev === 'gift') {
+    if (d.repeatEnd === false || (d.giftType === 1 && d.repeatEnd !== undefined && !d.repeatEnd)) return;
+    const coins = (d.diamondCount || (d.gift && d.gift.diamond_count) || 1) * (d.repeatCount || 1);
+    const gname = d.giftName || (d.gift && d.gift.name) || 'Hediye';
+    join(u, n, coins, gname + ' • ' + coins + ' jeton');
+  } else if (ev === 'like') {
+    const c = (likeAcc.get(u) || 0) + (d.likeCount || 1), k = Math.floor(c / CFG.likesPerBoost);
+    likeAcc.set(u, c - k * CFG.likesPerBoost); if (k > 0) { energy = Math.min(1, energy + 0.01 * k); lastEventT = now; }
+  } else if (ev === 'chat') {
+    if (CFG.chatWord.test(d.comment || '') && (now * 1000 - (chatCd.get(u) || -1e9)) > CFG.chatCooldown) { chatCd.set(u, now * 1000); join(u, n, 0, 'yorumla katıldı'); }
+  } else if (ev === 'member') {
+    welcome(u, n);
+  } else if (ev === 'follow' || (ev === 'social' && String(d.displayType || '').toLowerCase().includes('follow'))) {
+    join(u, n, 0, 'takip etti!', true); speak(cleanName(n) + ' takip etti, sağ ol! Halaya buyur!');
+  } else if (ev === 'share' || (ev === 'social' && String(d.displayType || '').toLowerCase().includes('share'))) {
+    energy = Math.min(1, energy + 0.05); speak(cleanName(n) + ' yayını paylaştı, sağ ol!');
+  }
+}
+
+// ----------------------------------------------------------------- controls
+const TEST = ['ayse', 'mehmet_34', 'kartal1903', 'zeynep', 'emre', 'can.k', 'elif', 'burak', 'selin', 'mert', 'deniz', 'ali'];
+const rnd = () => TEST[Math.floor(Math.random() * TEST.length)];
+document.addEventListener('keydown', e => {
+  initAudio();
+  const k = e.key.toLowerCase(), nm = rnd();
+  if (k === '1') handle({ event: 'chat', data: { uniqueId: nm, nickname: nm, comment: 'halay' } });
+  else if (k === '2') join(nm, nm, 10, 'Test • 10 jeton');
+  else if (k === '3') join(nm, nm, 100, 'Test • 100 jeton');
+  else if (k === '4') join(nm, nm, 1000, 'Test • 1000 jeton');
+  else if (k === '5') handle({ event: 'like', data: { uniqueId: nm, likeCount: 100 } });
+  else if (k === '6') handle({ event: 'member', data: { uniqueId: nm, nickname: nm } });
+  else if (k === 'r') reset();
+  else if (k === 'h') document.getElementById('panel').classList.toggle('hide');
+  else if (k === 'f') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); }
+});
+document.getElementById('connect').onclick = () => { initAudio(); connectWS(); };
+document.querySelectorAll('#panel [data-t]').forEach(b => b.onclick = () => { initAudio(); document.dispatchEvent(new KeyboardEvent('keydown', { key: b.dataset.t })); });
+document.getElementById('hidePanel').onclick = () => document.getElementById('panel').classList.add('hide');
+let taps = [];
+C.addEventListener('pointerdown', () => { initAudio(); const t = performance.now(); taps = taps.filter(x => t - x < 700); taps.push(t); if (taps.length >= 3) { document.getElementById('panel').classList.toggle('hide'); taps = []; } });
+document.getElementById('sound').onclick = () => { initAudio(); try { const u = new SpeechSynthesisUtterance('Ses açık, halay başlasın!'); u.lang = 'tr-TR'; if (VO.voice) u.voice = VO.voice; speechSynthesis.speak(u); } catch (e) {} };
+document.getElementById('voOn').onchange = e => { VO.on = e.target.checked; if (!VO.on) { speechSynthesis.cancel(); VO.q = []; VO.speaking = false; VO.who = null; } };
+document.getElementById('voVol').oninput = e => VO.vol = +e.target.value;
+document.getElementById('voiceSel').onchange = e => { VO.voice = speechSynthesis.getVoices().find(v => v.name === e.target.value) || null; };
+document.getElementById('voTest').onclick = () => { speak('Merhaba! Mehmet halaya katıldı! Yeni halaybaşı: Zeynep!', 'host', true); };
+
+const musicSel = document.getElementById('music'), musicFile = document.getElementById('musicFile');
+function stopCustom() { if (customAudio) { customAudio.pause(); URL.revokeObjectURL(customAudio.src); customAudio = null; } }
+musicSel.onchange = () => {
+  initAudio(); const v = musicSel.value;
+  document.getElementById('musicNote').style.display = v === 'file' ? '' : 'none';
+  if (v === 'file') { musicFile.click(); return; }
+  stopCustom(); style = v; unitPos = 0; eighth = -1;
+};
+musicFile.onchange = () => {
+  const f = musicFile.files && musicFile.files[0]; if (!f) return;
+  stopCustom(); customAudio = new Audio(URL.createObjectURL(f)); customAudio.loop = true;
+  try { customAudio.preservesPitch = true; customAudio.webkitPreservesPitch = true; } catch (e) {}
+  customAudio.play().catch(() => {}); style = 'halay';
+};
+buildBG(); reset();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
