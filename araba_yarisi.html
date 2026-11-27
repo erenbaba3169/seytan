@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Araba Yarışı – Canlı Yayın Oyunu</title>
+<style>
+  html, body { margin: 0; height: 100%; height: 100dvh; background: #0d0b14; overflow: hidden; font-family: "Segoe UI", system-ui, sans-serif; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+  body { display: flex; align-items: center; justify-content: center; background: linear-gradient(#132a13, #1f3d1f); }
+  canvas { display: block; margin: 0 auto; width: min(100vw, calc(100vh * 9 / 16)); width: min(100vw, calc(100dvh * 9 / 16)); height: auto; }
+  #panel { position: fixed; left: 12px; top: 12px; width: 330px; max-width: calc(100vw - 48px); max-height: calc(100dvh - 48px); overflow-y: auto; -webkit-user-select: text; user-select: text; background: #1d1a2b; color: #eee; border: 2px solid #3a3550;
+           border-radius: 14px; padding: 14px; font-size: 14px; line-height: 1.45; box-shadow: 0 8px 30px #0008; }
+  #panel h3 { margin: 0 0 8px; font-size: 16px; }
+  #panel input { width: 100%; box-sizing: border-box; padding: 7px; border-radius: 8px; border: 1px solid #555; background: #111; color: #fff; }
+  #panel button { margin: 4px 4px 0 0; padding: 7px 10px; border-radius: 8px; border: 0; background: #e2394a; color: #fff; font-weight: 700; cursor: pointer; }
+  #panel button.alt { background: #3a3550; }
+  #panel kbd { background: #333; border-radius: 4px; padding: 0 5px; }
+  #panel.hide { display: none; }
+  #panel select, #panel input[type=text], #panel input[type=password] { font-size: 16px; }
+  #panel .row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  #panel .row button { margin: 0; flex: 1 1 auto; padding: 10px 8px; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<div id="panel">
+  <h3>Araba Yarışı – Kontrol Paneli</h3>
+  <div>Bağlantı türü:</div>
+  <select id="mode" style="width:100%;padding:7px;border-radius:8px;background:#111;color:#fff">
+    <option value="pc">Bilgisayar – TikFinity</option>
+    <option value="cloud">Telefon – Bulut (tik.tools)</option>
+  </select>
+  <div id="pcBox" style="margin-top:6px">TikFinity adresi:<input id="wsurl" type="text" value="ws://localhost:21213/"></div>
+  <div id="cloudBox" style="margin-top:6px;display:none">
+    TikTok kullanıcı adın (@ olmadan):<input id="ttuser" type="text" autocapitalize="off" autocorrect="off" placeholder="ornek_kullanici">
+    tik.tools API anahtarı:<input id="ttkey" type="password" autocapitalize="off" autocorrect="off">
+  </div>
+  <button id="connect">Bağlan</button><button class="alt" id="sound">Sesi aç</button>
+  <div style="margin-top:8px"><label><input type="checkbox" id="voOn" checked style="width:auto"> Seslendirme (spiker)</label></div>
+  <div>Ses: <select id="voiceSel" style="width:100%;padding:5px;border-radius:8px;background:#111;color:#fff"></select></div>
+  <div>Ses seviyesi: <input type="range" id="voVol" min="0" max="1" step="0.05" value="1" style="width:100%"></div>
+  <button class="alt" id="voTest">Ses testi</button>
+  <div id="status" style="margin-top:6px">Durum: bağlı değil</div>
+  <hr style="border-color:#3a3550">
+  <div><b>Test</b> (telefonda düğmeler, bilgisayarda tuşlar)</div>
+  <div class="row"><button class="alt" data-t="1">Yorum</button><button class="alt" data-t="5">Beğeni</button><button class="alt" data-t="2">Nitro</button><button class="alt" data-t="3">Turbo</button><button class="alt" data-t="4">Roket</button><button class="alt" data-t="6">Biri girdi</button><button class="alt" data-t="n">Yeni tur</button><button class="alt" data-t="r">Sıfırla</button></div>
+  <div class="row"><button id="hidePanel">Paneli gizle</button></div>
+  <div style="margin-top:6px;color:#bbb">Paneli geri açmak için oyun ekranına art arda 3 kez dokun.</div>
+  <div><kbd>1</kbd> yorum &nbsp; <kbd>5</kbd> 30 beğeni &nbsp; <kbd>2</kbd> nitro (1 jeton) &nbsp; <kbd>3</kbd> turbo (5)</div>
+  <div><kbd>4</kbd> roket (30) &nbsp; <kbd>6</kbd> biri girdi &nbsp; <kbd>N</kbd> yeni tur</div>
+  <div style="margin-top:6px;color:#f2c94c">Yayında mutlaka sohbete yaz ya da konuş. Oyunu tek başına döndürmek TikTok kurallarına aykırı sayılabilir.</div>
+  <div><kbd>R</kbd> her şeyi sıfırla &nbsp; <kbd>F</kbd> tam ekran</div>
+  <div><kbd>H</kbd> bu paneli gizle / göster (yayında gizle)</div>
+</div>
+<script>
+// ----------------------------------------------------------------- seslendirme (tarayıcının Türkçe sesi)
+const VO = { on: true, vol: 1, voice: null, q: [], speaking: false, who: null, since: 0, pebNames: [], pebCount: 0 };
+function loadVoices() {
+  if (!('speechSynthesis' in window)) return;
+  const vs = speechSynthesis.getVoices(), sel = document.getElementById('voiceSel');
+  const tr = vs.filter(v => /^tr/i.test(v.lang)), others = vs.filter(v => !/^tr/i.test(v.lang));
+  sel.innerHTML = '';
+  [...tr, ...others].forEach((v, i) => { const o = document.createElement('option'); o.value = v.name; o.textContent = v.name + ' (' + v.lang + ')'; sel.appendChild(o); });
+  if (!tr.length) { const o = document.createElement('option'); o.value = ''; o.textContent = 'Türkçe ses bulunamadı (varsayılan ses)'; sel.prepend(o); sel.value = ''; }
+  VO.voice = vs.find(v => v.name === sel.value) || tr[0] || null;
+}
+if ('speechSynthesis' in window) { speechSynthesis.onvoiceschanged = loadVoices; setTimeout(loadVoices, 300); }
+function cleanName(n) {
+  n = String(n || '').normalize('NFC').replace(/[^\p{L}\p{N} ]+/gu, ' ').replace(/\d{3,}/g, ' ').replace(/\s+/g, ' ').trim();
+  return (n.slice(0, 22) || 'Biri');
+}
+function speak(text, who = 'host', urgent = false) {
+  if (!VO.on || !('speechSynthesis' in window)) return;
+  const it = { text, who };
+  if (urgent) VO.q.unshift(it); else { if (VO.q.length >= 4) return; VO.q.push(it); }
+  pump();
+}
+function pump() {
+  if (VO.speaking || !VO.q.length) return;
+  const it = VO.q.shift(), u = new SpeechSynthesisUtterance(it.text);
+  u.lang = 'tr-TR'; if (VO.voice) u.voice = VO.voice; u.volume = VO.vol;
+  if (it.who === 'devil') { u.pitch = 0.2; u.rate = 0.92; } else { u.pitch = 1.05; u.rate = 1.1; }
+  const done = () => { VO.speaking = false; VO.who = null; setTimeout(pump, 120); };
+  u.onend = done; u.onerror = done;
+  VO.speaking = true; VO.who = it.who; VO.since = performance.now();
+  speechSynthesis.speak(u);
+}
+// ======================= AYARLAR (istersen değiştir) =======================
+const CFG = {
+  raceLength: 1500,     // bitiş çizgisi kaç metre
+  lanes: 6,             // ekranda kaç şerit (en öndeki yarışçılar)
+  commentMeters: 10,    // her yorum kaç metre ilerletir
+  commentCooldown: 1500,// aynı kişinin yorumları en sık kaç ms'de bir sayılır
+  likeMeters: 0.8,      // her beğeni kaç metre
+  followMeters: 40, shareMeters: 30,
+  turboCoins: 5,        // bu kadar jeton ve üstü = TURBO
+  rocketCoins: 30,      // bu kadar jeton ve üstü = ROKET
+  nitroMeters: 40, turboMeters: 150, rocketMeters: 350,  // her türün verdiği temel mesafe
+  giftPerCoin: 5, giftMax: 500,                          // + her jeton için 5 metre (en fazla 500)
+  countdown: 4,         // tur başında geri sayım (sn)
+  celebrate: 9,         // kazanan ekranı (sn)
+};
+// ===========================================================================
+
+const C = document.getElementById('c'), X = C.getContext('2d');
+const W = 1080, H = 1920;
+const TRACK_TOP = 620, TRACK_BOT = 1500, LANE_X0 = 110, LANE_W = (1080 - 220) / 6;
+let racers = new Map(), lanes = [], parts = [], floaters = [], feed = [], wins = new Map(), likeAcc = new Map(), chatCd = new Map(), toasts = [];
+let now = 0, round = 1, phase = 'count', phaseT = 0, winner = null, podium = [], leaderId = null, roadOff = 0;
+const COLORS = ['#e2394a', '#2f80ed', '#27ae60', '#f2994a', '#9b51e0', '#f2c94c', '#56ccf2', '#ff8fab', '#00b894', '#eb5757', '#6fcf97', '#bb6bd9'];
+function hash(s) { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; }
+
+function newRace(first = false) {
+  for (const r of racers.values()) { r.m = 0; r.shown = 0; r.boost = 0; }
+  phase = 'count'; phaseT = now; winner = null; podium = []; leaderId = null;
+  if (!first) { round++; speak('Tur ' + round + ' başlıyor! Yerlerinize!', 'host', true); }
+}
+function fullReset() { racers = new Map(); lanes = []; wins = new Map(); feed = []; round = 1; newRace(true); }
+
+// ----------------------------------------------------------------- sound
+let AC = null, master = null, engine = null;
+function initAudio() {
+  if (!AC) {
+    AC = new (window.AudioContext || window.webkitAudioContext)(); master = AC.createGain(); master.gain.value = 0.5; master.connect(AC.destination);
+    // motor uğultusu: hız arttıkça yükselir
+    const o = AC.createOscillator(), o2 = AC.createOscillator(), f = AC.createBiquadFilter(), g = AC.createGain();
+    o.type = 'sawtooth'; o2.type = 'square'; o.frequency.value = 55; o2.frequency.value = 56.5; f.type = 'lowpass'; f.frequency.value = 400; g.gain.value = 0;
+    o.connect(f); o2.connect(f); f.connect(g).connect(master); o.start(); o2.start(); engine = { o, o2, f, g };
+  }
+  AC.resume();
+}
+function beep(freq, d = 0.18, vol = 0.25, type = 'square') {
+  if (!AC) return; const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain();
+  o.type = type; o.frequency.value = freq; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + d);
+  o.connect(g).connect(master); o.start(t); o.stop(t + d + 0.02);
+}
+function whoosh(big = 1) {
+  if (!AC) return; const t = AC.currentTime, n = AC.createBufferSource(), b = AC.createBuffer(1, AC.sampleRate * 0.6, AC.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const f = AC.createBiquadFilter(), g = AC.createGain(); f.type = 'bandpass'; f.frequency.setValueAtTime(400, t); f.frequency.exponentialRampToValueAtTime(3000 * big, t + 0.5);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35 * big, t + 0.1); g.gain.exponentialRampToValueAtTime(0.001, t + 0.6);
+  n.buffer = b; n.connect(f).connect(g).connect(master); n.start(t);
+}
+function fanfare() { [523, 659, 784, 1046, 784, 1046].forEach((f, i) => setTimeout(() => beep(f, 0.25, 0.2, 'triangle'), i * 140)); }
+
+// ----------------------------------------------------------------- anonslar (hediye İSTEMEZ, sadece olanları söyler)
+VO.joins = [];
+let welcomeQ = [], seen = new Set();
+const pick = a => a[Math.floor(Math.random() * a.length)];
+setInterval(() => {
+  if (VO.speaking && performance.now() - VO.since > 9000) { speechSynthesis.cancel(); VO.speaking = false; VO.who = null; pump(); }
+  const names = [...new Set(VO.joins)]; VO.joins = [];
+  if (names.length) speak(names.length === 1 ? names[0] + ' yarışa katıldı!' : names.length === 2 ? names[0] + ' ve ' + names[1] + ' yarışa katıldı!'
+    : names[0] + ', ' + names[1] + ' ve ' + (names.length - 2) + ' kişi daha yarışa katıldı!');
+}, 3500);
+setInterval(() => {
+  if (!welcomeQ.length) return; const q = welcomeQ; welcomeQ = [];
+  speak(q.length === 1 ? q[0] + ', hoş geldin!' : q[0] + ', ' + q[1] + (q.length > 2 ? ' ve ' + (q.length - 2) + ' kişi daha' : '') + ', hoş geldiniz!');
+}, 6000);
+function welcome(user, nick) {
+  if (!user || user === (userEl.value || '').trim().replace(/^@/, '')) return;
+  const back = seen.has(user); seen.add(user); welcomeQ.push(cleanName(nick));
+  toasts.push({ text: (back ? 'Tekrar hoş geldin ' : 'Hoş geldin ') + '@' + nick, t: now }); toasts = toasts.slice(-3);
+}
+
+// ----------------------------------------------------------------- game logic
+function racer(user, nick) {
+  let r = racers.get(user);
+  if (!r) {
+    r = { user, nick, color: COLORS[hash(user) % COLORS.length], m: 0, shown: 0, boost: 0, flash: now, joined: now };
+    racers.set(user, r); VO.joins.push(cleanName(nick));
+    feed.unshift({ nick, label: 'yarışa katıldı', t: now }); feed = feed.slice(0, 5);
+  }
+  r.nick = nick; return r;
+}
+function push(user, nick, meters, label, kind = '') {
+  const r = racer(user, nick);
+  if (phase !== 'race') { r.flash = now; return; }   // geri sayımda katılır ama ilerlemez
+  r.m = Math.min(CFG.raceLength, r.m + meters); r.flash = now;
+  if (kind) { r.boost = now; r.boostKind = kind; whoosh(kind === 'roket' ? 2 : kind === 'turbo' ? 1.5 : 1); }
+  if (label) { feed.unshift({ nick, label, t: now }); feed = feed.slice(0, 5); }
+  floaters.push({ user, text: '+' + Math.round(meters) + 'm', t: now, big: meters >= 50 });
+}
+function onGift(user, nick, coins, gname) {
+  coins = Math.max(1, Math.round(coins));
+  const kind = coins >= CFG.rocketCoins ? 'roket' : coins >= CFG.turboCoins ? 'turbo' : 'nitro', nm = cleanName(nick);
+  const m = Math.min(CFG.giftMax, (kind === 'roket' ? CFG.rocketMeters : kind === 'turbo' ? CFG.turboMeters : CFG.nitroMeters) + coins * CFG.giftPerCoin);
+  push(user, nick, m, (gname ? gname + ' • ' : '') + kind.toUpperCase(), kind);
+  if (kind === 'roket') { speak('İnanılmaz! ' + nm + ' roket ateşledi! Sağ ol!', 'host', true); confetti(40); }
+  else if (kind === 'turbo') speak(nm + ' turboya bastı, sağ ol!', 'host', true);
+  else speak(nm + ' nitro yaktı, sağ ol!');
+}
+function confetti(n) { for (let i = 0; i < n; i++) parts.push({ x: Math.random() * W, y: -20, vx: (Math.random() - 0.5) * 240, vy: 250 + Math.random() * 350, t: now, c: COLORS[i % COLORS.length], conf: 1 }); }
+
+function standings() { return [...racers.values()].sort((a, b) => b.m - a.m || a.joined - b.joined); }
+function updateLanes() {
+  const top = standings().slice(0, CFG.lanes).map(r => r.user), set = new Set(top);
+  while (lanes.length < CFG.lanes) lanes.push(null);
+  for (let i = 0; i < lanes.length; i++) if (lanes[i] && !set.has(lanes[i])) lanes[i] = null;   // ilk 6'dan düşen şeridi boşaltır
+  for (const u of top) if (!lanes.includes(u)) { const i = lanes.indexOf(null); if (i >= 0) lanes[i] = u; }
+}
+function step(dt) {
+  if (phase === 'count') {
+    const left = CFG.countdown - (now - phaseT), prev = CFG.countdown - (now - dt - phaseT);
+    if (Math.ceil(left) !== Math.ceil(prev) && left > 0) beep(left > 1 ? 440 : 440, 0.15);
+    if (left <= 0) { phase = 'race'; phaseT = now; beep(880, 0.5, 0.3); }
+  } else if (phase === 'race') {
+    const st = standings();
+    if (st.length && st[0].m > 0 && st[0].user !== leaderId) {
+      if (leaderId && st[0].m > 40) speak(cleanName(st[0].nick) + ' öne geçti!');
+      leaderId = st[0].user;
+    }
+    const fin = st.find(r => r.m >= CFG.raceLength);
+    if (fin) {
+      winner = fin; podium = st.slice(0, 3); phase = 'win'; phaseT = now;
+      wins.set(fin.nick, (wins.get(fin.nick) || 0) + 1);
+      fanfare(); confetti(60);
+      speak('Ve kazanan ' + cleanName(fin.nick) + '! Tebrikler!' + (podium[1] ? ' İkinci ' + cleanName(podium[1].nick) + '.' : ''), 'host', true);
+    }
+  } else if (phase === 'win' && now - phaseT > CFG.celebrate) newRace();
+  for (const r of racers.values()) r.shown += (r.m - r.shown) * Math.min(1, dt * 4);
+  updateLanes();
+}
+
+// ----------------------------------------------------------------- drawing
+const OUT = '#18141f';
+function rr(x, y, w, h, r) { X.beginPath(); X.roundRect(x, y, w, h, r); }
+function text(t, x, y, size, color = '#fff', weight = 900, align = 'center', stroke = 0) {
+  X.font = `${weight} ${size}px "Segoe UI", system-ui, sans-serif`; X.textAlign = align; X.textBaseline = 'middle';
+  if (stroke) { X.lineWidth = stroke; X.strokeStyle = OUT; X.lineJoin = 'round'; X.strokeText(t, x, y); }
+  X.fillStyle = color; X.fillText(t, x, y);
+}
+function fitText(t, maxW, size) { X.font = `800 ${size}px system-ui`; while (X.measureText(t).width > maxW && t.length > 3) t = t.slice(0, -2); return t; }
+
+function drawTrack() {
+  const g = X.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#132a13'); g.addColorStop(1, '#1f3d1f');
+  X.fillStyle = g; X.fillRect(0, 0, W, H);
+  // grass stripes moving
+  for (let y = -80; y < H; y += 80) { X.fillStyle = 'rgba(255,255,255,0.03)'; X.fillRect(0, (y + roadOff * 0.5) % (H + 80), W, 40); }
+  // asphalt
+  rr(LANE_X0 - 20, TRACK_TOP - 120, LANE_W * CFG.lanes + 40, TRACK_BOT - TRACK_TOP + 260, 30); X.fillStyle = '#3a3d46'; X.fill();
+  X.lineWidth = 10; X.strokeStyle = '#f5f5f7'; X.stroke();
+  // lane lines (dashed, scrolling)
+  X.strokeStyle = 'rgba(255,255,255,0.55)'; X.lineWidth = 6; X.setLineDash([40, 40]); X.lineDashOffset = -roadOff;
+  for (let i = 1; i < CFG.lanes; i++) { const x = LANE_X0 + i * LANE_W; X.beginPath(); X.moveTo(x, TRACK_TOP - 110); X.lineTo(x, TRACK_BOT + 130); X.stroke(); }
+  X.setLineDash([]);
+  // finish line (checker)
+  const fy = TRACK_TOP - 70, sq = 20;
+  for (let i = 0; i < (LANE_W * CFG.lanes) / sq; i++) for (let j = 0; j < 2; j++) { X.fillStyle = (i + j) % 2 ? '#111' : '#fff'; X.fillRect(LANE_X0 + i * sq, fy + j * sq, sq, sq); }
+  text('BİTİŞ', 540, fy - 34, 40, '#fff', 900, 'center', 8);
+  // start line
+  X.fillStyle = '#fff'; X.fillRect(LANE_X0, TRACK_BOT + 70, LANE_W * CFG.lanes, 10);
+  text('BAŞLANGIÇ', 540, TRACK_BOT + 110, 30, '#fff', 900, 'center', 6);
+  // distance marks
+  for (let k = 1; k < 4; k++) { const y = TRACK_BOT - (TRACK_BOT - TRACK_TOP) * k / 4; text(Math.round(CFG.raceLength * k / 4) + 'm', LANE_X0 - 55, y, 24, 'rgba(255,255,255,0.7)', 800, 'center'); }
+}
+function carY(m) { return TRACK_BOT - (TRACK_BOT - TRACK_TOP) * (m / CFG.raceLength); }
+function drawCar(r, lane, rank) {
+  const cx = LANE_X0 + lane * LANE_W + LANE_W / 2, cy = carY(r.shown), w = 78, h = 128;
+  const boosting = now - r.boost < 1.6, shake = boosting ? (Math.random() - 0.5) * 4 : 0;
+  // flames
+  if (boosting || now - r.flash < 0.5) {
+    const big = r.boostKind === 'roket' ? 2.2 : r.boostKind === 'turbo' ? 1.6 : boosting ? 1.2 : 0.6;
+    for (let i = 0; i < 3; i++) {
+      const fl = (40 + Math.random() * 40) * big;
+      X.fillStyle = ['#ffd34a', '#f2994a', '#e2394a'][i]; X.beginPath();
+      X.moveTo(cx - 18 + i * 4, cy + h / 2); X.lineTo(cx, cy + h / 2 + fl * (1 - i * 0.2)); X.lineTo(cx + 18 - i * 4, cy + h / 2); X.fill();
+    }
+  }
+  X.save(); X.translate(cx + shake, cy);
+  // wheels
+  X.fillStyle = '#111'; for (const [x, y] of [[-w / 2 - 6, -40], [w / 2 - 8, -40], [-w / 2 - 6, 26], [w / 2 - 8, 26]]) { rr(x, y, 14, 32, 5); X.fill(); }
+  // body
+  rr(-w / 2, -h / 2, w, h, 26); X.fillStyle = r.color; X.fill(); X.lineWidth = 6; X.strokeStyle = OUT; X.stroke();
+  // stripe
+  X.fillStyle = 'rgba(255,255,255,0.85)'; X.fillRect(-7, -h / 2 + 6, 14, h - 12);
+  // windshield + driver (white round head like our characters)
+  rr(-w / 2 + 12, -h / 2 + 22, w - 24, 30, 10); X.fillStyle = '#9ad1ff'; X.fill(); X.lineWidth = 4; X.stroke();
+  X.beginPath(); X.arc(0, 4, 17, 0, 7); X.fillStyle = '#f5f5f7'; X.fill(); X.lineWidth = 4; X.stroke();
+  X.fillStyle = OUT; X.beginPath(); X.arc(-6, 0, 3, 0, 7); X.arc(6, 0, 3, 0, 7); X.fill();
+  rr(-w / 2 + 12, h / 2 - 28, w - 24, 16, 6); X.fillStyle = 'rgba(0,0,0,0.35)'; X.fill();
+  X.restore();
+  // rank badge + name
+  const bc = rank === 0 ? '#f2c94c' : rank === 1 ? '#d9dde3' : rank === 2 ? '#d08b4a' : '#3a3550';
+  X.beginPath(); X.arc(cx - w / 2 - 4, cy - h / 2 - 2, 22, 0, 7); X.fillStyle = bc; X.fill(); X.lineWidth = 4; X.strokeStyle = OUT; X.stroke();
+  text(String(rank + 1), cx - w / 2 - 4, cy - h / 2 - 1, 24, rank < 3 ? OUT : '#fff', 900);
+  text(fitText(r.nick, LANE_W - 6, 26), cx, cy + h / 2 + 26 + (boosting ? 30 : 0), 26, now - r.flash < 1 ? '#ffd34a' : '#fff', 900, 'center', 6);
+  if (boosting) text(r.boostKind.toUpperCase() + '!', cx, cy - h / 2 - 34, 30, '#ffd34a', 900, 'center', 7);
+}
+function drawUI() {
+  text(phase === 'win' ? 'KAZANAN BELLİ!' : 'ARABA YARIŞI', 540, 92, 90, phase === 'win' ? '#ffd34a' : '#fff', 900, 'center', 14);
+  text('TUR ' + round + '  •  ' + racers.size + ' YARIŞÇI  •  ' + CFG.raceLength + ' METRE', 540, 172, 38, '#ffd34a', 800, 'center', 8);
+  text('Yorum yaz = gaza bas   •   Beğen = hızlan', 540, 232, 34, '#f3e7d3', 800, 'center', 7);
+  // left: son hareketler, right: şampiyonlar
+  rr(24, 262, 400, 182, 22); X.fillStyle = 'rgba(0,0,0,0.5)'; X.fill();
+  text('SON HAREKETLER', 224, 292, 28, '#ffd34a', 900);
+  feed.slice(0, 4).forEach((f, i) => { X.globalAlpha = Math.max(0.4, 1 - (now - f.t) / 15);
+    const nm = fitText('@' + f.nick, 180, 26); text(nm, 44, 330 + i * 32, 26, '#fff', 800, 'left');
+    X.font = '800 26px system-ui'; const nw = X.measureText(nm).width; text(fitText(f.label, 360 - nw - 12, 22), 44 + nw + 10, 331 + i * 32, 22, '#ffb3a8', 700, 'left'); X.globalAlpha = 1; });
+  rr(656, 262, 400, 182, 22); X.fillStyle = 'rgba(0,0,0,0.5)'; X.fill();
+  text('ŞAMPİYONLAR', 856, 292, 28, '#ffd34a', 900);
+  [...wins.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).forEach(([n, c], i) => {
+    text((i + 1) + '. ' + fitText(n, 250, 26), 676, 330 + i * 32, 26, i === 0 ? '#ffd34a' : '#fff', 800, 'left');
+    text(c + ' tur', 1036, 330 + i * 32, 24, '#ffb3a8', 800, 'right'); });
+  const extra = racers.size - CFG.lanes;
+  if (extra > 0) text('+' + extra + ' yarışçı daha arkadan geliyor', 540, TRACK_BOT + 160, 30, '#fff', 800, 'center', 6);
+  if (racers.size === 0 && phase !== 'count') text('Yorum yazan ilk yarışçı olur!', 540, 1000, 52, '#fff', 900, 'center', 10);
+  // countdown
+  if (phase === 'count') {
+    const left = CFG.countdown - (now - phaseT), n = Math.ceil(left);
+    const s = 1 + (1 - (left % 1)) * 0.4;
+    X.fillStyle = 'rgba(0,0,0,0.35)'; X.fillRect(0, 0, W, H);
+    text(n > 1 ? String(n - 1) : 'BAŞLA!', 540, 1000, (n > 1 ? 260 : 170) * s, n > 1 ? '#fff' : '#6fcf97', 900, 'center', 16);
+    text('Tur ' + round + ' hazırlanıyor', 540, 1200, 44, '#ffd34a', 900, 'center', 8);
+    text('Yorum yazan yarışa katılır!', 540, 1270, 40, '#fff', 800, 'center', 8);
+  }
+  // winner podium
+  if (phase === 'win' && winner) {
+    X.fillStyle = 'rgba(0,0,0,0.55)'; X.fillRect(0, 0, W, H);
+    const sc = 1 + 0.05 * Math.sin(now * 7);
+    text('KAZANAN', 540, 720, 70, '#fff', 900, 'center', 10);
+    text('@' + fitText(winner.nick, 900, 96), 540, 830, 96 * sc, '#ffd34a', 900, 'center', 14);
+    const P = [[1, 540, 1000, 260, '#f2c94c'], [2, 300, 1080, 180, '#d9dde3'], [3, 780, 1120, 140, '#d08b4a']];
+    for (const [place, x, y, ph, col] of P) {
+      const r = podium[place - 1]; if (!r) continue;
+      rr(x - 110, y, 220, ph, 16); X.fillStyle = col; X.fill(); X.lineWidth = 6; X.strokeStyle = OUT; X.stroke();
+      text(String(place), x, y + 60, 80, OUT, 900);
+      X.beginPath(); X.arc(x, y - 60, 46, 0, 7); X.fillStyle = r.color; X.fill(); X.stroke();
+      X.beginPath(); X.arc(x, y - 60, 30, 0, 7); X.fillStyle = '#f5f5f7'; X.fill(); X.lineWidth = 4; X.stroke();
+      X.fillStyle = OUT; X.beginPath(); X.arc(x - 10, y - 64, 4, 0, 7); X.arc(x + 10, y - 64, 4, 0, 7); X.fill();
+      X.lineWidth = 4; X.beginPath(); X.arc(x, y - 56, 12, 0.2, Math.PI - 0.2); X.stroke();
+      text(fitText(r.nick, 230, 30), x, y - 130, 30, '#fff', 900, 'center', 7);
+    }
+    text('Yeni tur ' + Math.max(0, Math.ceil(CFG.celebrate - (now - phaseT))) + ' saniye sonra', 540, 1420, 40, '#fff', 800, 'center', 8);
+  }
+  toasts = toasts.filter(o => now - o.t < 3);
+  toasts.forEach((o, i) => { const a = Math.min(1, (3 - (now - o.t)) / 0.5), y = 1700 + i * 60;
+    X.globalAlpha = a; X.font = '900 38px system-ui'; const w = Math.min(820, X.measureText(o.text).width + 60);
+    rr(540 - w / 2, y - 27, w, 54, 27); X.fillStyle = 'rgba(39,174,96,0.92)'; X.fill(); text(fitText(o.text, 780, 38), 540, y, 38, '#fff', 900); X.globalAlpha = 1; });
+}
+
+// ----------------------------------------------------------------- loop
+let last = performance.now() / 1000;
+function loop(ts) {
+  const t = ts / 1000, dt = Math.min(0.05, t - last); last = t; now = t;
+  step(dt);
+  let maxSpeed = 0; for (const r of racers.values()) maxSpeed = Math.max(maxSpeed, Math.abs(r.m - r.shown));
+  roadOff += dt * (60 + Math.min(600, maxSpeed * 20));
+  if (engine && AC.state === 'running') { const sp = Math.min(1, maxSpeed / 40); engine.o.frequency.setTargetAtTime(50 + sp * 90, AC.currentTime, 0.1); engine.o2.frequency.setTargetAtTime(51.5 + sp * 92, AC.currentTime, 0.1);
+    engine.g.gain.setTargetAtTime(phase === 'race' && racers.size ? 0.05 + sp * 0.12 : 0.0, AC.currentTime, 0.2); master.gain.setTargetAtTime(VO.speaking ? 0.25 : 0.5, AC.currentTime, 0.1); }
+  drawTrack();
+  const st = standings(), rankOf = new Map(st.map((r, i) => [r.user, i]));
+  lanes.forEach((u, i) => { if (u && racers.get(u)) drawCar(racers.get(u), i, rankOf.get(u)); });
+  floaters = floaters.filter(f => { const a = now - f.t, li = lanes.indexOf(f.user); if (a > 1 || li < 0) return false; const r = racers.get(f.user);
+    X.globalAlpha = 1 - a; text(f.text, LANE_X0 + li * LANE_W + LANE_W / 2, carY(r.shown) - 90 - a * 60, f.big ? 46 : 32, f.big ? '#ffd34a' : '#fff', 900, 'center', 7); X.globalAlpha = 1; return true; });
+  parts = parts.filter(p => { const a = now - p.t; if (a > 4) return false; X.fillStyle = p.c; X.fillRect(p.x + p.vx * a, p.y + p.vy * a, 14, 22); return true; });
+  drawUI();
+  requestAnimationFrame(loop);
+}
+
+// ----------------------------------------------------------------- TikFinity / TikTok LIVE events
+let ws = null, wantWS = false;
+const statusEl = document.getElementById('status');
+const modeEl = document.getElementById('mode'), wsEl = document.getElementById('wsurl'), userEl = document.getElementById('ttuser'), keyEl = document.getElementById('ttkey');
+function showMode() { document.getElementById('pcBox').style.display = modeEl.value === 'pc' ? '' : 'none'; document.getElementById('cloudBox').style.display = modeEl.value === 'cloud' ? '' : 'none'; }
+try { const c = JSON.parse(localStorage.getItem('st_cfg') || 'null'); if (c) { modeEl.value = c.mode || 'pc'; wsEl.value = c.ws || wsEl.value; userEl.value = c.u || ''; keyEl.value = c.k || ''; } } catch (e) {}
+if (/iPhone|iPad|Android/i.test(navigator.userAgent)) { let saved = null; try { saved = localStorage.getItem('st_cfg'); } catch (e) {} if (!saved) modeEl.value = 'cloud'; }
+showMode(); modeEl.onchange = () => { showMode(); saveCfg(); };
+let wakeLock = null;
+async function keepAwake() { try { if ('wakeLock' in navigator) { wakeLock = await navigator.wakeLock.request('screen'); } } catch (e) {} }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && wantWS) keepAwake(); });
+function saveCfg() { try { localStorage.setItem('st_cfg', JSON.stringify({ mode: modeEl.value, ws: wsEl.value, u: userEl.value, k: keyEl.value })); } catch (e) {} }
+function wsUrl() {
+  if (modeEl.value === 'cloud') {
+    const u = userEl.value.trim().replace(/^@/, ''), k = keyEl.value.trim();
+    if (!u || !k) { statusEl.textContent = 'Durum: kullanıcı adı ve API anahtarı gerekli'; return null; }
+    return 'wss://api.tik.tools?uniqueId=' + encodeURIComponent(u) + '&apiKey=' + encodeURIComponent(k);
+  }
+  return wsEl.value.trim();
+}
+function connectWS() {
+  const url = wsUrl(); if (!url) return;
+  wantWS = true; saveCfg(); keepAwake();
+  try { ws && ws.close(); } catch (e) {}
+  statusEl.textContent = 'Durum: bağlanıyor...';
+  ws = new WebSocket(url);
+  ws.onopen = () => statusEl.textContent = 'Durum: BAĞLI ✔';
+  ws.onclose = (e) => { statusEl.textContent = 'Durum: bağlı değil (3 sn sonra yeniden denenecek)' + (e && e.reason ? ' – ' + e.reason : ''); if (wantWS) setTimeout(connectWS, 3000); };
+  ws.onerror = () => {};
+  ws.onmessage = (m) => { try { const j = JSON.parse(m.data); (Array.isArray(j) ? j : [j]).forEach(handle); } catch (e) {} };
+}
+function who(d) {
+  const u = d.uniqueId || (d.user && d.user.uniqueId) || 'anonim';
+  const n = d.nickname || (d.user && d.user.nickname) || u;
+  return [u, n];
+}
+function handle(msg) {
+  const ev = msg.event || msg.type, d = msg.data || msg;
+  const [u, n] = who(d);
+  if (ev === 'gift') {
+    if (d.repeatEnd === false || (d.giftType === 1 && d.repeatEnd !== undefined && !d.repeatEnd)) return;
+    const coins = (d.diamondCount || (d.gift && d.gift.diamond_count) || 1) * (d.repeatCount || 1);
+    onGift(u, n, coins, d.giftName || (d.gift && d.gift.name));
+  } else if (ev === 'chat') {
+    if ((now * 1000 - (chatCd.get(u) || -1e9)) > CFG.commentCooldown) { chatCd.set(u, now * 1000); push(u, n, CFG.commentMeters, ''); }
+  } else if (ev === 'like') {
+    const c = (likeAcc.get(u) || 0) + (d.likeCount || 1); likeAcc.set(u, 0); push(u, n, c * CFG.likeMeters, '');
+  } else if (ev === 'member') welcome(u, n);
+  else if (ev === 'follow' || (ev === 'social' && String(d.displayType || '').toLowerCase().includes('follow'))) { push(u, n, CFG.followMeters, 'takip etti'); speak(cleanName(n) + ' takip etti, sağ ol!'); }
+  else if (ev === 'share' || (ev === 'social' && String(d.displayType || '').toLowerCase().includes('share'))) { push(u, n, CFG.shareMeters, 'paylaştı'); speak(cleanName(n) + ' yayını paylaştı, sağ ol!'); }
+}
+
+// ----------------------------------------------------------------- controls
+const TEST = ['ayse', 'mehmet_34', 'kartal1903', 'zeynep', 'emre', 'can.k', 'elif', 'burak', 'selin', 'mert'];
+const rnd = () => TEST[Math.floor(Math.random() * TEST.length)];
+document.addEventListener('keydown', e => {
+  initAudio();
+  const k = e.key.toLowerCase(), nm = rnd();
+  if (k === '1') handle({ event: 'chat', data: { uniqueId: nm, nickname: nm, comment: 'hadi' } });
+  else if (k === '2') onGift(nm, nm, 1, 'Test');
+  else if (k === '3') onGift(nm, nm, 5, 'Test');
+  else if (k === '4') onGift(nm, nm, 30, 'Test');
+  else if (k === '5') handle({ event: 'like', data: { uniqueId: nm, likeCount: 30 } });
+  else if (k === '6') handle({ event: 'member', data: { uniqueId: nm, nickname: nm } });
+  else if (k === 'n') newRace();
+  else if (k === 'r') fullReset();
+  else if (k === 'h') document.getElementById('panel').classList.toggle('hide');
+  else if (k === 'f') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); }
+});
+document.getElementById('connect').onclick = () => { initAudio(); connectWS(); };
+document.querySelectorAll('#panel [data-t]').forEach(b => b.onclick = () => { initAudio(); document.dispatchEvent(new KeyboardEvent('keydown', { key: b.dataset.t })); });
+document.getElementById('hidePanel').onclick = () => document.getElementById('panel').classList.add('hide');
+let taps = [];
+C.addEventListener('pointerdown', () => { initAudio(); const t = performance.now(); taps = taps.filter(x => t - x < 700); taps.push(t); if (taps.length >= 3) { document.getElementById('panel').classList.toggle('hide'); taps = []; } });
+document.getElementById('sound').onclick = () => { initAudio(); try { const u = new SpeechSynthesisUtterance('Ses açık, yarış başlasın!'); u.lang = 'tr-TR'; if (VO.voice) u.voice = VO.voice; speechSynthesis.speak(u); } catch (e) {} };
+document.getElementById('voOn').onchange = e => { VO.on = e.target.checked; if (!VO.on) { speechSynthesis.cancel(); VO.q = []; VO.speaking = false; VO.who = null; } };
+document.getElementById('voVol').oninput = e => VO.vol = +e.target.value;
+document.getElementById('voiceSel').onchange = e => { VO.voice = speechSynthesis.getVoices().find(v => v.name === e.target.value) || null; };
+document.getElementById('voTest').onclick = () => { speak('Mehmet öne geçti! Ve kazanan Zeynep! Tebrikler!', 'host', true); };
+
+fullReset();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
